@@ -150,3 +150,4 @@ WRITE_TOOLS = {"kalshi_place_order", "kalshi_cancel_order"}
 PERP_READ = {"kalshi_get_margin_markets", "kalshi_get_margin_orderbook",
              "kalshi_get_margin_positions", "kalshi_get_margin_balance"}
 PERP_WRITE = {"kalshi_place_perp_order", "kalshi_cancel_perp_order"}
+READ_TOOLS = frozenset(TOOL_MODELS) - WRITE_TOOLS - PERP_WRITE
