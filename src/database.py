@@ -1,10 +1,12 @@
 import hashlib
 import json
+import logging
 import sqlite3
 import time
 from contextlib import contextmanager
 from uuid import uuid4
 
+from .audit_recovery import delete_old_read_audit
 from .errors import Rejection
 from .logging_config import audit_event
 
@@ -63,6 +65,10 @@ class Database:
                 raise ValueError("Use a separate database for each Kalshi environment")
             c.execute("INSERT OR IGNORE INTO metadata VALUES ('environment', ?)", (environment,))
         path.chmod(0o600)
+        try:
+            delete_old_read_audit(self)
+        except sqlite3.OperationalError:
+            logging.getLogger("kalshi.audit").warning("read_audit_prune_failed")
 
     @contextmanager
     def connection(self):

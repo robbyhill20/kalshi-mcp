@@ -1,9 +1,11 @@
+import logging
 from uuid import uuid4
 
 from pydantic import ValidationError
 
 from .errors import APIError, Rejection
-from .models import PERP_READ, PERP_WRITE, TOOL_MODELS, WRITE_TOOLS
+from .logging_config import audit_event
+from .models import PERP_READ, PERP_WRITE, READ_TOOLS, TOOL_MODELS, WRITE_TOOLS
 from .transfers import primary_exchange_balances
 from .perps import PerpOrders
 
@@ -14,8 +16,20 @@ class Tools:
         self.margin = margin
         self.perps = PerpOrders(settings, margin, db) if margin is not None else None
 
+    def _audit(self, event, name, audit_id, **fields):
+        if name in READ_TOOLS:
+            self._log_read_audit(event, name, audit_id, **fields)
+            return
+        self.db.audit(event, calling_tool=name, request_id=audit_id, **fields)
+
+    def _log_read_audit(self, event, name, audit_id, **fields):
+        try:
+            audit_event(event, calling_tool=name, request_id=audit_id, **fields)
+        except Exception:
+            logging.getLogger("kalshi.audit").warning("read_audit_log_failed")
+
     def _deny(self, name, audit_id, reason):
-        self.db.audit("access_denied", calling_tool=name, request_id=audit_id)
+        self._audit("access_denied", name, audit_id)
         return {"status": "rejected", "reason": reason}
 
     async def call(self, name, arguments, scopes):
@@ -41,11 +55,11 @@ class Tools:
             # Locations/types only. Never echo untrusted input or exceptions into logs.
             errors = [{"field": ".".join(str(v) for v in e["loc"]), "type": e["type"]}
                       for e in exc.errors(include_input=False, include_url=False, include_context=False)]
-            self.db.audit("invalid_arguments", calling_tool=name, request_id=audit_id, validation_results=errors)
+            self._audit("invalid_arguments", name, audit_id, validation_results=errors)
             return {"status": "rejected", "reason": "invalid_arguments", "errors": errors}
         inputs = args.model_dump(mode="json", exclude_none=True)
         audit_id = inputs.get("request_id") or audit_id
-        self.db.audit("tool_call", calling_tool=name, request_id=audit_id, inputs=inputs)
+        self._audit("tool_call", name, audit_id, inputs=inputs)
         try:
             params = args.model_dump(exclude_none=True)
             if name == "kalshi_get_balance":
@@ -82,17 +96,17 @@ class Tools:
                 result = await self.perps.cancel(args)
             else:
                 return {"status": "rejected", "reason": "unknown_tool"}
-            self.db.audit("tool_result", calling_tool=name, request_id=audit_id, result=result)
+            self._audit("tool_result", name, audit_id, result=result)
             return result
         except Rejection as exc:
             result = {"status": "rejected", "reason": exc.code}
             if isinstance(exc, APIError):
                 result["api_http_status"] = exc.status
-            self.db.audit("tool_error", calling_tool=name, request_id=audit_id, result=result)
+            self._audit("tool_error", name, audit_id, result=result)
             return result
         except Exception:
             # An unexpected local error must not disclose keys or request headers.
-            self.db.audit("tool_error", calling_tool=name, request_id=audit_id, reason="internal_error")
+            self._audit("tool_error", name, audit_id, reason="internal_error")
             return {"status": "unknown", "reason": "internal_error",
                     "reconciliation_required": name in WRITE_TOOLS or name in PERP_WRITE}
 

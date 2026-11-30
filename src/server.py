@@ -27,6 +27,7 @@ from starlette.routing import Route
 
 from .auth import OwnerOAuth
 from .config import load_settings
+from .audit_recovery import recover_read_audit
 from .database import Database
 from .errors import APIError, Rejection
 from .kalshi_client import KalshiClient, MarginClient
@@ -108,7 +109,7 @@ class IngressGuard:
 def create_app(settings=None, client=None):
     configure_logging()
     settings = settings or load_settings()
-    db = Database(settings.database_path, settings.kalshi_env)
+    settings.database_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     # One worker owns the DB. This also makes recovery of pre-submit crashes safe.
     lock = settings.database_path.with_suffix(".lock").open("a")
     try:
@@ -116,6 +117,8 @@ def create_app(settings=None, client=None):
     except BlockingIOError:
         lock.close()
         raise RuntimeError("Exactly one server worker may use this database") from None
+    recover_read_audit(settings.database_path)
+    db = Database(settings.database_path, settings.kalshi_env)
     db.recover_validating()
     client = client or KalshiClient(settings)
     margin = MarginClient(settings) if settings.perps_configured() else None
