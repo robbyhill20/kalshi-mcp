@@ -175,6 +175,10 @@ Kalshi divides predictions cash among exchange indexes. The server checks the ba
 
 Kalshi performs subsequent rebalancing itself, about every ten seconds; it does not depend on this server staying online. Its target applies to balances after accounting for resting orders, so the displayed balances are not guaranteed to be exactly equal at every instant or to stay above a fixed dollar minimum. The owner button submits once, then reads Kalshi's setting to confirm it. If the result says `allocation_update_unconfirmed`, check the current allocation before trying again; a timed-out write may already have taken effect. To disable or choose a different target, use Kalshi's official target-allocation API or clearing portal with owner authorization. See [Kalshi's exchange sharding guide](https://docs.kalshi.com/getting_started/exchange_sharding) and [target allocation API](https://docs.kalshi.com/api-reference/portfolio/set-target-balance-allocation).
 
+### Kalshi hosts
+
+Reads (`GET`) go to `external-api-read.kalshi.com` and writes to `external-api.kalshi.com`, because Kalshi's trading host stops answering `GET` on January 14, 2027 ([notice](https://docs.kalshi.com/getting_started/api_environments)). The demo environment splits the same way.
+
 ### Move cash between exchange indexes
 
 The allocation above is Kalshi's ongoing target. It does not move a chosen amount tonight. On `/owner`, **Check pool balances** reads primary-account cash per exchange index. **Move cash** sends one amount, in cents, from one index (0–3) to another.

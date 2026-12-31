@@ -46,7 +46,8 @@ class KalshiClient:
     async def _request(self, method, endpoint, *, params=None, body=None, allow_empty=False):
         path = API_ROOT + endpoint
         try:
-            response = await self.http.request(method, path, params=params, json=body,
+            url = self.settings.read_origin + path if method == "GET" else path
+            response = await self.http.request(method, url, params=params, json=body,
                                                 headers=self.auth_headers(method, path))
         except httpx.TimeoutException:
             raise APIError("api_timeout", ambiguous=method != "GET") from None
