@@ -131,6 +131,10 @@ class Database:
                     raise Rejection("missing_expired_or_mismatched_owner_approval")
                 if c.execute("SELECT 1 FROM requests WHERE approval_id=?", (approval_id,)).fetchone():
                     raise Rejection("approval_already_used")
+            if kind == "combo" and c.execute(
+                "SELECT 1 FROM requests WHERE kind='combo' AND status IN ('validating', 'submitting', 'unknown')"
+            ).fetchone():
+                raise Rejection("unresolved_combo_blocks_new_combo")
             if kind == "transfer":
                 if desk != "owner":
                     raise Rejection("invalid_desk")
@@ -149,12 +153,18 @@ class Database:
             if not row or row[0] < time.time():
                 raise Rejection("owner_approval_expired")
 
+    @staticmethod
+    def _committed(c, desk, kind, now):
+        # Single orders and combos draw on one daily allowance.
+        kinds = ("place", "combo") if kind in {"place", "combo"} else (kind, kind)
+        return c.execute("SELECT COALESCE(SUM(daily_risk_cents), 0) FROM requests "
+                         "WHERE submitted_at>=? AND desk=? AND kind IN (?, ?)",
+                         (int(now) // 86400 * 86400, desk, *kinds)).fetchone()[0]
+
     def daily_budget(self, limit, now=None, desk="sports", kind="place"):
         now = time.time() if now is None else now
         with self.connection() as c:
-            used = c.execute("SELECT COALESCE(SUM(daily_risk_cents), 0) FROM requests "
-                             "WHERE submitted_at>=? AND desk=? AND kind=?",
-                             (int(now) // 86400 * 86400, desk, kind)).fetchone()[0]
+            used = self._committed(c, desk, kind, now)
         return {"limit_cents": limit, "committed_cents": used, "remaining_cents": max(0, limit - used),
                 "resets_at_unix": (int(now) // 86400 + 1) * 86400, "timezone": "UTC", "desk": desk, "kind": kind}
 
@@ -165,9 +175,7 @@ class Database:
                 raise Rejection("owner_kill_switch_active")
             now = time.time()
             row = c.execute("SELECT desk, kind FROM requests WHERE request_id=?", (str(request_id),)).fetchone()
-            committed = c.execute("SELECT COALESCE(SUM(daily_risk_cents), 0) FROM requests "
-                                  "WHERE submitted_at>=? AND desk=? AND kind=?",
-                                  (int(now) // 86400 * 86400, row["desk"], row["kind"])).fetchone()[0]
+            committed = self._committed(c, row["desk"], row["kind"], now)
             if committed + reserve > daily_limit:
                 if row["kind"] == "perp_place":
                     raise Rejection("perp_daily_notional_limit")
@@ -182,9 +190,9 @@ class Database:
                       (result["status"], canonical(result), result.get("order_id"), str(request_id)))
             if reserve is not None:
                 c.execute("UPDATE requests SET reserve_cents=? WHERE request_id=?", (reserve, str(request_id)))
-            if result["status"] == "rejected":
+            if result["status"] in {"rejected", "not_filled"}:
                 c.execute("UPDATE requests SET daily_risk_cents=0 WHERE request_id=?", (str(request_id),))
-            if result["status"] in {"filled", "cancelled", "expired", "rejected"}:
+            if result["status"] in {"filled", "cancelled", "expired", "rejected", "not_filled"}:
                 c.execute("UPDATE requests SET terminal_observed_at=COALESCE(terminal_observed_at, ?) WHERE request_id=?",
                           (time.time(), str(request_id)))
             if keep_gate:

@@ -40,6 +40,11 @@ services:
         generateValue: true
       - key: MCP_AXE_TOKEN
         generateValue: true
+      # Set in the dashboard, so a Blueprint sync does not switch combos on or off.
+      - key: COMBOS_ENABLED
+        sync: false
+      - key: MAX_COMBO_COST_CENTS
+        value: "1000"
       - key: AXE_MAX_ORDER_COST_CENTS
         value: "10000"
       - key: AXE_MAX_DAILY_ORDER_COST_CENTS

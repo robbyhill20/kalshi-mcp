@@ -1,4 +1,5 @@
 import base64
+import re
 import time
 
 import httpx
@@ -9,6 +10,16 @@ from .errors import APIError
 from .logging_config import sanitize
 
 API_ROOT = "/trade-api/v2"
+
+
+def _error_code(response):
+    """Kalshi's short error code, such as conflicting_leg_outcomes. Never the free text."""
+    try:
+        body = response.json()
+        code = body.get("code") or body.get("error", {}).get("code")
+    except (ValueError, AttributeError):
+        return None
+    return code if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_]{1,64}", code) else None
 
 
 class KalshiClient:
@@ -55,10 +66,13 @@ class KalshiClient:
             raise APIError("api_connection_error", ambiguous=method != "GET") from None
         if not response.is_success:
             status = response.status_code
+            reason = _error_code(response)
             code = {401: "authentication_failed", 403: "permission_denied", 404: "not_found",
                     409: "exchange_conflict", 429: "rate_limited"}.get(status, "api_error")
             # Even conflict/rate-limit responses are not permission to re-submit.
-            raise APIError(code, status, ambiguous=method != "GET" and (status >= 500 or status in {408, 409, 429}))
+            error = APIError(code, status, ambiguous=method != "GET" and (status >= 500 or status in {408, 409, 429}))
+            error.exchange_code = reason
+            raise error
         if allow_empty and not response.content:
             return {}
         try:
@@ -129,6 +143,24 @@ class KalshiClient:
     async def cancel_order(self, order_id, ticker):
         return await self._request("DELETE", f"/portfolio/events/orders/{order_id}",
                                    params={"market_ticker": ticker, "exchange_index": -1, "subaccount": 0})
+
+    async def create_combo_market(self, collection, legs):
+        return await self._request("POST", f"/multivariate_event_collections/{collection}",
+                                   body={"selected_markets": legs})
+
+    async def create_rfq(self, body):
+        return await self._request("POST", "/communications/rfqs", body=body)
+
+    async def delete_rfq(self, rfq_id):
+        return await self._request("DELETE", f"/communications/rfqs/{rfq_id}", allow_empty=True)
+
+    async def quotes(self, rfq_id):
+        return await self._request("GET", "/communications/quotes",
+                                   params={"rfq_id": rfq_id, "rfq_user_filter": "self", "limit": 100})
+
+    async def accept_quote(self, rfq_id, quote_id, side):
+        return await self._request("PUT", f"/communications/rfqs/{rfq_id}/quotes/{quote_id}/accept",
+                                   body={"accepted_side": side}, allow_empty=True)
 
     async def all_pages(self, kind, **params):
         method, field = {"orders": (self.orders, "orders"),

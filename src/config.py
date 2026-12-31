@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     # Axe's event-contract caps are a separate ledger from the sports caps above.
     axe_max_order_cost_cents: int = Field(default=10000, ge=1, le=1000000)
     axe_max_daily_order_cost_cents: int = Field(default=20000, ge=1, le=100000000)
+    # Combos are bought through Kalshi's request-for-quote flow. Off until the owner turns them on.
+    combos_enabled: bool = False
+    max_combo_cost_cents: int = Field(default=1000, ge=1, le=100000)
+    combo_collection: str = "KXMVECROSSCATEGORY-R"
+    combo_quote_wait_seconds: float = Field(default=8, ge=0, le=20)
+    combo_fill_wait_seconds: float = Field(default=10, ge=0, le=20)
     axe_index_series: str = "KXINX,KXINXU,KXINXPOS,KXNASDAQ100,KXNASDAQ100U,KXDJI"
     perps_enabled: bool = False
     kalshi_margin_api_key_id: SecretStr | None = None
