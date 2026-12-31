@@ -78,6 +78,38 @@ class CancelOrderInput(UUIDInput):
     order_id: UUID
 
 
+class ComboLeg(Input):
+    market_ticker: Ticker
+    event_ticker: Ticker
+    side: Literal["yes", "no"]
+
+
+class ComboTerms(UUIDInput):
+    legs: list[ComboLeg] = Field(min_length=2, max_length=10)
+    # The most to spend, fee included.
+    stake_cents: int = Field(default=500, strict=True, ge=10)
+
+    @model_validator(mode="after")
+    def one_leg_per_event(self):
+        if len({leg.event_ticker for leg in self.legs}) != len(self.legs):
+            raise ValueError("one leg per event")
+        return self
+
+
+class PriceComboInput(ComboTerms):
+    pass
+
+
+class BuyComboInput(ComboTerms):
+    request_id: UUID
+    # Highest price per contract before the fee, in dollars, such as "0.1340".
+    max_price_dollars: Annotated[str, Field(strict=True, pattern=r"^0\.\d{1,4}$")]
+
+
+class GetComboInput(UUIDInput):
+    request_id: UUID
+
+
 class ApprovalInput(TradeTerms):
     pass
 
@@ -139,6 +171,9 @@ TOOL_MODELS = {
     "kalshi_get_order": GetOrderInput,
     "kalshi_place_order": PlaceOrderInput,
     "kalshi_cancel_order": CancelOrderInput,
+    "kalshi_price_combo": PriceComboInput,
+    "kalshi_buy_combo": BuyComboInput,
+    "kalshi_get_combo": GetComboInput,
     "kalshi_get_margin_markets": MarginMarketsInput,
     "kalshi_get_margin_orderbook": MarginOrderbookInput,
     "kalshi_get_margin_positions": Empty,
@@ -146,7 +181,9 @@ TOOL_MODELS = {
     "kalshi_place_perp_order": PlacePerpInput,
     "kalshi_cancel_perp_order": CancelPerpInput,
 }
-WRITE_TOOLS = {"kalshi_place_order", "kalshi_cancel_order"}
+# Pricing a combo spends nothing, but it creates a market and a quote request, so it needs the trade scope too.
+COMBO_TOOLS = {"kalshi_price_combo", "kalshi_buy_combo", "kalshi_get_combo"}
+WRITE_TOOLS = {"kalshi_place_order", "kalshi_cancel_order"} | COMBO_TOOLS
 PERP_READ = {"kalshi_get_margin_markets", "kalshi_get_margin_orderbook",
              "kalshi_get_margin_positions", "kalshi_get_margin_balance"}
 PERP_WRITE = {"kalshi_place_perp_order", "kalshi_cancel_perp_order"}

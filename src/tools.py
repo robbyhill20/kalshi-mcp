@@ -5,7 +5,8 @@ from pydantic import ValidationError
 
 from .errors import APIError, Rejection
 from .logging_config import audit_event
-from .models import PERP_READ, PERP_WRITE, READ_TOOLS, TOOL_MODELS, WRITE_TOOLS
+from .combos import Combos
+from .models import COMBO_TOOLS, PERP_READ, PERP_WRITE, READ_TOOLS, TOOL_MODELS, WRITE_TOOLS
 from .transfers import primary_exchange_balances
 from .perps import PerpOrders
 
@@ -14,6 +15,7 @@ class Tools:
     def __init__(self, settings, client, db, orders, margin=None):
         self.settings, self.client, self.db, self.orders = settings, client, db, orders
         self.margin = margin
+        self.combos = Combos(settings, client, db)
         self.perps = PerpOrders(settings, margin, db) if margin is not None else None
 
     def _audit(self, event, name, audit_id, **fields):
@@ -48,6 +50,11 @@ class Tools:
                 return self._deny(name, audit_id, "axe_permission_required")
         if name in WRITE_TOOLS and "trade" not in scopes and "axe" not in scopes:
             return self._deny(name, audit_id, "director_permission_required")
+        if name in COMBO_TOOLS:
+            if "trade" not in scopes:
+                return self._deny(name, audit_id, "director_permission_required")
+            if not self.settings.combos_enabled:
+                return self._deny(name, audit_id, "combos_disabled")
         desk = "axe" if "axe" in scopes and "trade" not in scopes else "sports"
         try:
             args = model.model_validate(arguments)
@@ -82,6 +89,12 @@ class Tools:
                 result = await self.orders.place(args, desk)
             elif name == "kalshi_cancel_order":
                 result = await self.orders.cancel(args, desk)
+            elif name == "kalshi_price_combo":
+                result = await self.combos.price(args)
+            elif name == "kalshi_buy_combo":
+                result = await self.combos.buy(args)
+            elif name == "kalshi_get_combo":
+                result = await self.combos.get(args)
             elif name == "kalshi_get_margin_markets":
                 result = await self.margin.markets(**params)
             elif name == "kalshi_get_margin_orderbook":

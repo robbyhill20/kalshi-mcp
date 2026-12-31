@@ -175,6 +175,16 @@ Kalshi divides predictions cash among exchange indexes. The server checks the ba
 
 Kalshi performs subsequent rebalancing itself, about every ten seconds; it does not depend on this server staying online. Its target applies to balances after accounting for resting orders, so the displayed balances are not guaranteed to be exactly equal at every instant or to stay above a fixed dollar minimum. The owner button submits once, then reads Kalshi's setting to confirm it. If the result says `allocation_update_unconfirmed`, check the current allocation before trying again; a timed-out write may already have taken effect. To disable or choose a different target, use Kalshi's official target-allocation API or clearing portal with owner authorization. See [Kalshi's exchange sharding guide](https://docs.kalshi.com/getting_started/exchange_sharding) and [target allocation API](https://docs.kalshi.com/api-reference/portfolio/set-target-balance-allocation).
 
+### Combos
+
+`kalshi_price_combo`, `kalshi_buy_combo` and `kalshi_get_combo` are hidden until `COMBOS_ENABLED=true`, and need the trade scope. A combo is bought through Kalshi's request-for-quote flow: create the combo market, ask makers for a price, accept one quote at or under `max_price_dollars`, and confirm the fill.
+
+- `stake_cents` (default 500) is the most spent, fee included. `MAX_COMBO_COST_CENTS` caps it (default 1000). Combos and single orders share `MAX_DAILY_ORDER_COST_CENTS`.
+- One attempt per `request_id`. An unconfirmed combo blocks new ones until `kalshi_get_combo` settles it.
+- After a fill the position must be YES. Otherwise the result is `filled_wrong_side` and combos stay blocked.
+- Combo cash sits on exchange index 1. Move it on `/owner`. Selling or cashing out a combo is not supported.
+- With `DRY_RUN=true` the combo market and quote request are still created (neither spends money), and no quote is accepted.
+
 ### Kalshi hosts
 
 Reads (`GET`) go to `external-api-read.kalshi.com` and writes to `external-api.kalshi.com`, because Kalshi's trading host stops answering `GET` on January 14, 2027 ([notice](https://docs.kalshi.com/getting_started/api_environments)). The demo environment splits the same way.

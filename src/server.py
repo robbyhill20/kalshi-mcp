@@ -32,7 +32,7 @@ from .database import Database
 from .errors import APIError, Rejection
 from .kalshi_client import KalshiClient, MarginClient
 from .logging_config import configure_logging
-from .models import (ApprovalInput, KillInput, PERP_READ, PERP_WRITE, PlacePerpInput, TOOL_MODELS,
+from .models import (ApprovalInput, COMBO_TOOLS, KillInput, PERP_READ, PERP_WRITE, PlacePerpInput, TOOL_MODELS,
                      TransferInput, WRITE_TOOLS)
 from .transfers import move_exchange_cash, primary_exchange_balances
 from .perps import perp_terms
@@ -56,6 +56,12 @@ DESCRIPTIONS = {
     "kalshi_cancel_order": "Sports Director may cancel any order. Axe may cancel only an order Axe placed. "
                            "Partial fills remain executed. Allowed while trading is disabled. "
                            "In dry run, simulates cancellation. Never assumes final status.",
+    "kalshi_price_combo": "Ask Kalshi's market makers for a live price on a combo of 2 to 10 legs. Spends nothing and "
+                          "places no bet. All legs must win for the combo to pay.",
+    "kalshi_buy_combo": "Buy one combo with exactly the supplied legs, stake and top price, which need the owner's "
+                        "explicit approval. Spends at most stake_cents including the fee, never above max_price_dollars, "
+                        "one attempt. On unknown, call kalshi_get_combo with the same request_id, never a new one.",
+    "kalshi_get_combo": "Read or reconcile what happened to a combo request_id without buying anything.",
     "kalshi_get_margin_markets": "Read Kalshi margin markets. Hidden until the owner enables perps and sets margin credentials.",
     "kalshi_get_margin_orderbook": "Read one margin market orderbook. Prices are fixed-point dollars.",
     "kalshi_get_margin_positions": "Read margin positions for the margin account.",
@@ -141,6 +147,8 @@ def create_app(settings=None, client=None):
                 if name in PERP_WRITE:
                     return "axe" in scopes and "trade" not in scopes
                 return "read" in scopes
+            if name in COMBO_TOOLS:
+                return "trade" in scopes and settings.combos_enabled
             if name in WRITE_TOOLS:
                 return "trade" in scopes or ("axe" in scopes and "trade" not in scopes)
             return True
@@ -171,7 +179,8 @@ def create_app(settings=None, client=None):
     async def health(request):
         return JSONResponse({"status": "ok", "dry_run": settings.dry_run,
                              "trading_enabled": settings.trading_enabled, "halted": db.halted(),
-                             "require_trade_approval": settings.require_trade_approval})
+                             "require_trade_approval": settings.require_trade_approval,
+                             "combos_enabled": settings.combos_enabled})
 
     def owner_authorized(request):
         header = request.headers.get("authorization", "")
