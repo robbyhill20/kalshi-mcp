@@ -24,6 +24,7 @@ class ComboExchange:
         self.on_accept = None
         self.accepted, self.rfqs, self.deleted, self.markets = [], [], [], []
         self.held = "0"
+        self.not_found_reads, self.payload = 0, False
 
     def market(self, ticker, event):
         return {**self.inner.market, "ticker": ticker, "event_ticker": event,
@@ -33,11 +34,17 @@ class ComboExchange:
         path, method = request.url.path.removeprefix("/trade-api/v2"), request.method
         if path.startswith("/markets/"):
             ticker = path.split("/")[2]
+            if ticker == COMBO and self.not_found_reads:
+                self.not_found_reads -= 1
+                return httpx.Response(404, json={"code": "not_found"})
             event = "TEST-EVENT" if ticker == COMBO else ticker.split("-")[0]
             return httpx.Response(200, json={"market": self.market(ticker, event)})
         if path.startswith("/multivariate_event_collections/") and method == "POST":
             self.markets.append(json.loads(request.content))
-            return httpx.Response(200, json={"market_ticker": COMBO, "event_ticker": "TEST-EVENT"})
+            body = {"market_ticker": COMBO, "event_ticker": "TEST-EVENT"}
+            if self.payload:
+                body["market"] = self.market(COMBO, "TEST-EVENT")
+            return httpx.Response(200, json=body)
         if path == "/communications/rfqs" and method == "POST":
             self.rfqs.append(json.loads(request.content))
             return httpx.Response(201, json={"id": f"rfq-{len(self.rfqs)}"})
@@ -203,3 +210,17 @@ async def test_lost_accept_that_never_landed_settles_as_not_filled(combo):
     result = await combo.buy()
     assert result["status"] == "not_filled", result
     assert combo.combo.deleted  # the open request was closed before concluding
+
+
+async def test_new_combo_market_that_is_not_readable_yet_is_retried(combo, monkeypatch):
+    monkeypatch.setattr("src.combos.NEW_MARKET_WAITS", (0, 0, 0))
+    combo.combo.not_found_reads = 3
+    result = await combo.buy()
+    assert result["status"] == "filled", result
+    assert combo.combo.markets[0]["with_market_payload"] is True
+
+
+async def test_market_in_the_create_reply_needs_no_read(combo):
+    combo.combo.payload, combo.combo.not_found_reads = True, 100
+    result = await combo.buy()
+    assert result["status"] == "filled", result
