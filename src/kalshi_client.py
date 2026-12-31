@@ -146,7 +146,7 @@ class KalshiClient:
 
     async def create_combo_market(self, collection, legs):
         return await self._request("POST", f"/multivariate_event_collections/{collection}",
-                                   body={"selected_markets": legs})
+                                   body={"selected_markets": legs, "with_market_payload": True})
 
     async def create_rfq(self, body):
         return await self._request("POST", "/communications/rfqs", body=body)

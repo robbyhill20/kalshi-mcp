@@ -20,10 +20,24 @@ FEE_TYPES = {"quadratic", "quadratic_with_maker_fees", "quadratic_with_combo_mak
 POLL_SECONDS = 0.5
 # Once one quote is good enough, wait this long for a better one.
 SETTLE_SECONDS = 1.5
+# A combo market that was just created can be "not found" on Kalshi's read host for a while.
+NEW_MARKET_WAITS = (0.5, 1, 2, 4, 8, 8, 8)
 
 
 def money(value):
     return f"{value:.4f}"
+
+
+async def once_visible(read, ticker):
+    """Read something just created, waiting out "not found". Reads only, so repeating is safe."""
+    for wait in NEW_MARKET_WAITS:
+        try:
+            return await read(ticker)
+        except APIError as exc:
+            if exc.status != 404:
+                raise
+        await asyncio.sleep(wait)
+    return await read(ticker)
 
 
 class Combos:
@@ -47,7 +61,10 @@ class Combos:
             legs.append(leg.model_dump())
         created = await self.client.create_combo_market(self.settings.combo_collection, legs)
         ticker = TypeAdapter(Ticker).validate_python(created.get("market_ticker"))
-        market = (await self.client.market(ticker))["market"]
+        market = created.get("market")
+        if not (isinstance(market, dict) and market.get("ticker") == ticker and market.get("status") == "active"
+                and market.get("event_ticker") and type(market.get("exchange_index")) is int):
+            market = (await once_visible(self.client.market, ticker))["market"]
         if market.get("ticker") != ticker or market.get("status") != "active":
             raise Rejection("combo_market_not_open")
         if market.get("market_type") != "binary" or decimal(market.get("notional_value_dollars")) != 1:
@@ -55,7 +72,8 @@ class Combos:
         return market
 
     async def fee_rate(self, market):
-        event = (await self.client.event(TypeAdapter(Ticker).validate_python(market.get("event_ticker"))))["event"]
+        event_ticker = TypeAdapter(Ticker).validate_python(market.get("event_ticker"))
+        event = (await once_visible(self.client.event, event_ticker))["event"]
         series = (await self.client.series(TypeAdapter(Ticker).validate_python(event.get("series_ticker"))))["series"]
         kind = event.get("fee_type_override") or series.get("fee_type")
         multiplier = event.get("fee_multiplier_override")
