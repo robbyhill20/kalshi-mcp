@@ -84,7 +84,7 @@ async def test_signed_message_excludes_query_and_key_id_is_stripped(settings, al
     for request, (method, path, key_id, query) in zip(seen, expected):
         assert request.method == method
         assert request.url.scheme == "https"
-        assert request.url.host == "external-api.kalshi.com"
+        assert request.url.host == ("external-api-read.kalshi.com" if method == "GET" else "external-api.kalshi.com")
         assert request.url.path == path
         assert dict(request.url.params) == query
         timestamp = request.headers["KALSHI-ACCESS-TIMESTAMP"]
@@ -127,5 +127,7 @@ def test_insecure_public_url_rejected(settings):
 
 def test_api_hosts_are_fixed(settings):
     assert settings.api_origin == "https://external-api.kalshi.com"
+    assert settings.read_origin == "https://external-api-read.kalshi.com"
     settings.kalshi_env = "demo"
     assert settings.api_origin == "https://external-api.demo.kalshi.co"
+    assert settings.read_origin == "https://external-api-read.demo.kalshi.co"

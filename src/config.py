@@ -65,6 +65,12 @@ class Settings(BaseSettings):
                 "demo": "https://external-api.demo.kalshi.co"}[self.kalshi_env]
 
     @property
+    def read_origin(self):
+        # Kalshi's trading host stops answering GET on 2027-01-14. Reads go here, writes stay on api_origin.
+        return {"production": "https://external-api-read.kalshi.com",
+                "demo": "https://external-api-read.demo.kalshi.co"}[self.kalshi_env]
+
+    @property
     def mcp_url(self):
         return self.public_base_url + "/mcp"
 
