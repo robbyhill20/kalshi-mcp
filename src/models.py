@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
 Ticker = Annotated[str, Field(strict=True, min_length=1, max_length=200, pattern=r"^[A-Z0-9][A-Z0-9_.-]*$")]
 Cursor = Annotated[str, Field(strict=True, max_length=2048, pattern=r"^[A-Za-z0-9_+=/.-]*$")]
@@ -67,6 +67,22 @@ class TradeTerms(Input):
     # Buy: maximum cost per contract; sell: minimum proceeds per contract.
     limit_price_cents: int = Field(strict=True, ge=1, le=99)
     allow_taker: bool = Field(default=False, strict=True)
+    # Maker-only orders may name a time at which Kalshi cancels whatever has not filled.
+    expires_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def only_resting_orders_expire(self):
+        if self.expires_at is not None and self.allow_taker:
+            raise ValueError("expires_at needs allow_taker=false")
+        return self
+
+    @model_serializer(mode="wrap")
+    def omit_empty_expiry(self, handler):
+        # Orders without an expiry keep the stored form they had before the field existed.
+        data = handler(self)
+        if data.get("expires_at") is None:
+            data.pop("expires_at", None)
+        return data
 
 
 class PlaceOrderInput(TradeTerms):

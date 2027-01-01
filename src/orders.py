@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from time import monotonic
 from uuid import UUID
 
@@ -11,6 +11,23 @@ from .validation import (available_cents, book_direction, decimal, estimate_fee_
 from pydantic import TypeAdapter
 
 TERMINAL = {"filled", "cancelled", "expired", "rejected"}
+
+
+MIN_REST = timedelta(minutes=1)
+MAX_REST = timedelta(days=7)
+
+
+def validate_expiry(market, trade, now=None):
+    """An expiry must leave the order time to rest, and end before the market does."""
+    if trade.expires_at is None:
+        return
+    now = now or datetime.now(timezone.utc)
+    if trade.expires_at - now < MIN_REST:
+        raise Rejection("expiry_too_soon")
+    if trade.expires_at - now > MAX_REST:
+        raise Rejection("expiry_too_far")
+    if trade.expires_at >= datetime.fromisoformat(market["close_time"].replace("Z", "+00:00")):
+        raise Rejection("expiry_after_market_close")
 
 
 class Orders:
@@ -30,7 +47,8 @@ class Orders:
             raise Rejection("trading_disabled")
 
     def body(self, trade, exchange_index):
-        return {"ticker": trade.ticker, "client_order_id": str(trade.request_id),
+        expiry = {} if trade.expires_at is None else {"expiration_time": int(trade.expires_at.timestamp())}
+        return {**expiry, "ticker": trade.ticker, "client_order_id": str(trade.request_id),
                 "side": book_direction(trade), "count": f"{trade.contracts}.00",
                 "price": f"{yes_price(trade):.4f}",
                 "time_in_force": "immediate_or_cancel" if trade.allow_taker else "good_till_canceled",
@@ -66,6 +84,7 @@ class Orders:
             market = (await self.client.market(trade.ticker))["market"]
             self.db.audit("market_snapshot", request_id=rid, market_snapshot=market, phase="initial")
             validate_market(market, trade)
+            validate_expiry(market, trade)
             validate_owner_cost(trade, self.settings, order_limit)
             exchange = await self.client.exchange()
             index = validate_exchange(exchange, market)

@@ -51,6 +51,7 @@ DESCRIPTIONS = {
     "kalshi_get_order": "Read order status or reconcile a local request_id without submitting an order. Unknown is not rejected.",
     "kalshi_place_order": "Sports Director, or Axe on an allowlisted index series. Execute exact supplied terms within that desk's limits. "
                           "Buy price is a maximum; sell price is a minimum. allow_taker=false is maker-only. "
+                          "expires_at (ISO time with zone, maker-only) has Kalshi cancel what is unfilled then; without it a resting order stays until cancelled. "
                           "Requires UUID request_id; approval_id is required only when the owner enables per-order approvals. "
                           "Never change terms or replace a rejected/unknown order. Simulation is not a fill.",
     "kalshi_cancel_order": "Sports Director may cancel any order. Axe may cancel only an order Axe placed. "
