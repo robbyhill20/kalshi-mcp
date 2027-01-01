@@ -28,7 +28,7 @@ Grok bots ──HTTPS + OAuth/Bearer──► Your managed MCP service ──sig
 | `kalshi_get_orderbook` | Current orderbook |
 | `kalshi_get_open_orders` | A page of resting orders, including partial fills |
 | `kalshi_get_order` | Exchange status or reconciliation by local request UUID |
-| `kalshi_place_order` | Exact limit order under owner policy, or validated dry run |
+| `kalshi_place_order` | Exact limit order under owner policy, or validated dry run. A maker-only order may carry `expires_at`, when Kalshi cancels what is unfilled |
 | `kalshi_cancel_order` | Cancel remaining contracts on one order, or simulate in dry run |
 
 The reader credential discovers only the eight read tools. The director credential discovers all ten event-contract tools. Axe discovers the same nine, and the margin tools only after perps are enabled. Write authorization is checked again when a tool is called, even if someone bypasses discovery. A bot claiming to be Sports Director does not grant it permissions. Axe cannot cancel the director's orders, and the director token is not granted Axe's perpetual orders.

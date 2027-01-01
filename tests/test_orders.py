@@ -186,3 +186,47 @@ async def test_mutation_errors_do_not_retry(rig, status):
     assert result["status"] in {"unknown", "rejected"}
     await rig.place(args)
     assert len([key for key, _ in rig.remote.calls if key[0] == "POST"]) == 1
+
+
+def _later(**delta):
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) + timedelta(**delta)).replace(microsecond=0)
+
+
+async def test_resting_order_carries_its_expiry_to_kalshi(rig):
+    ends = _later(hours=6)
+    body = (await rig.place(rig.trade(expires_at=ends.isoformat())))["would_submit"]
+    assert body["expiration_time"] == int(ends.timestamp())
+    assert body["time_in_force"] == "good_till_canceled" and body["post_only"] is True
+
+
+async def test_order_without_expiry_is_sent_and_stored_as_before(rig):
+    args = rig.trade()
+    assert "expiration_time" not in (await rig.place(args))["would_submit"]
+    import json
+    stored = json.loads(rig.db.get(args["request_id"])["payload"])
+    assert "expires_at" not in stored
+
+
+async def test_expiry_is_refused_for_taker_orders_and_bad_times(rig):
+    from pydantic import ValidationError
+    from src.models import PlaceOrderInput
+    import pytest
+    with pytest.raises(ValidationError):
+        PlaceOrderInput.model_validate({"request_id": "8c35ecb3-328f-4f52-8c7c-0f4b9862f8d1", "ticker": "TEST-MARKET",
+                                        "side": "yes", "action": "buy", "contracts": 1, "limit_price_cents": 47,
+                                        "allow_taker": True, "expires_at": _later(hours=1).isoformat()})
+    with pytest.raises(ValidationError):
+        PlaceOrderInput.model_validate({"request_id": "8c35ecb3-328f-4f52-8c7c-0f4b9862f8d1", "ticker": "TEST-MARKET",
+                                        "side": "yes", "action": "buy", "contracts": 1, "limit_price_cents": 47,
+                                        "expires_at": "2027-01-02T01:55:00"})
+    assert (await rig.place(rig.trade(expires_at=_later(seconds=20).isoformat())))["reason"] == "expiry_too_soon"
+    assert (await rig.place(rig.trade(expires_at=_later(days=8).isoformat())))["reason"] == "expiry_too_far"
+    rig.remote.market["close_time"] = _later(hours=2).isoformat()
+    assert (await rig.place(rig.trade(expires_at=_later(hours=3).isoformat())))["reason"] == "expiry_after_market_close"
+
+
+async def test_same_request_with_a_different_expiry_conflicts(rig):
+    args = rig.trade(expires_at=_later(hours=6).isoformat())
+    await rig.place(args)
+    assert (await rig.place({**args, "expires_at": _later(hours=7).isoformat()}))["reason"] == "request_id_conflict"
